@@ -5488,9 +5488,10 @@ function userName(id){
 function viewHasBox(view, boxName){
   var views = DASHBOARD_VIEWS || [];
   var viewConfig = null;
+  var boxConfig = null;
 
   for(var i = 0; i < views.length; i++){
-    if(views[i].id === view){
+    if(String(views[i].id) === String(view)){
       viewConfig = views[i];
       break;
     }
@@ -5500,11 +5501,31 @@ function viewHasBox(view, boxName){
     return false;
   }
 
+  for(var i = 0; i < (DASHBOARD_BOXES || []).length; i++){
+    var candidate = DASHBOARD_BOXES[i];
+    if(
+      String(candidate.element_key || "") === String(boxName) ||
+      String(candidate.legacy_id || "") === String(boxName) ||
+      String(candidate.element_id || "") === String(boxName) ||
+      String(candidate.id || "") === String(boxName)
+    ){
+      boxConfig = candidate;
+      break;
+    }
+  }
+
+  if(!boxConfig){
+    return false;
+  }
+
   for(var i = 0; i < viewConfig.rows.length; i++){
     var items = viewConfig.rows[i].items || [];
 
     for(var j = 0; j < items.length; j++){
-      if(items[j].box_id === boxName){
+      if(
+        String(items[j].box_id || "") === String(boxConfig.id) ||
+        String(items[j].element_id || "") === String(boxConfig.element_id)
+      ){
         return true;
       }
     }
