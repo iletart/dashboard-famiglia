@@ -9641,6 +9641,18 @@ function buildLayout(view){
         if(el && el.parentNode !== stash){ stash.appendChild(el); }
       }
     }
+
+    var allSections = views[v].sections || [];
+    for(i = 0; i < allSections.length; i++){
+      var allColumns = allSections[i].columns || [];
+      for(var sc = 0; sc < allColumns.length; sc++){
+        var sectionItemsToStash = allColumns[sc].items || [];
+        for(j = 0; j < sectionItemsToStash.length; j++){
+          el = $(sectionItemsToStash[j].element_id);
+          if(el && el.parentNode !== stash){ stash.appendChild(el); }
+        }
+      }
+    }
   }
 
   clear(host);
