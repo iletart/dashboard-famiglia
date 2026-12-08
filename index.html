@@ -7429,6 +7429,8 @@ function loadAmazonShoppingBox() {
 (function initAmazonShoppingControls() {
   var config = $("amazonConfigButton");
   var panel = $("amazonConfigPanel");
+  var heading = $("shoppingBox") && $("shoppingBox").querySelector(".section-heading");
+  if (heading) heading.style.position = "relative";
   if (config) {
     config.style.position = "absolute";
     config.style.top = "-2px";
