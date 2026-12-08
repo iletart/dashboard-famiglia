@@ -7246,6 +7246,7 @@ function loadAmazonConnection() {
         setHidden($("amazonListFields"), true);
         return;
       }
+      window.amazonSelectedListId = listsData.selected_list_id || null;
       amazonRenderLists(listsData.lists || []);
     });
   });
