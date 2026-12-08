@@ -5497,7 +5497,7 @@ function viewHasBox(view, boxName){
     }
   }
 
-  if(!viewConfig || !Array.isArray(viewConfig.rows)){
+  if(!viewConfig){
     return false;
   }
 
@@ -5518,8 +5518,9 @@ function viewHasBox(view, boxName){
     return false;
   }
 
-  for(var i = 0; i < viewConfig.rows.length; i++){
-    var items = viewConfig.rows[i].items || [];
+  var viewRows = viewConfig.rows || [];
+  for(var i = 0; i < viewRows.length; i++){
+    var items = viewRows[i].items || [];
 
     for(var j = 0; j < items.length; j++){
       if(
