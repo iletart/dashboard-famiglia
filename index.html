@@ -7179,6 +7179,259 @@ function renderRoutes(){
 }
 
 
+/* AMAZON SHOPPING */
+var amazonShoppingBusy = false;
+
+function amazonRequest(method, path, payload, done) {
+  var x = new XMLHttpRequest();
+  x.open(method, SHOPPING_API_URL + path, true);
+  x.setRequestHeader("Authorization", "Bearer " + authToken);
+  if (payload !== null) x.setRequestHeader("Content-Type", "application/json");
+  x.timeout = 90000;
+  x.onreadystatechange = function() {
+    if (x.readyState !== 4) return;
+    var data = null;
+    try { data = JSON.parse(x.responseText); } catch(e) {}
+    done(x.status >= 200 && x.status < 300 && data && data.ok, data, x.status);
+  };
+  x.onerror = function() { done(false, {error:"Errore di connessione."}, 0); };
+  x.ontimeout = function() { done(false, {error:"Timeout del collegamento Amazon."}, 0); };
+  x.send(payload === null ? null : JSON.stringify(payload));
+}
+
+function amazonMessage(message, error) {
+  var el = $("amazonConfigError");
+  if (el) { setText(el, message || ""); el.style.color = error ? "#b00020" : ""; }
+}
+
+function amazonRenderLists(lists) {
+  var select = $("amazonListSelect");
+  clear(select);
+  lists = lists || [];
+  for (var i = 0; i < lists.length; i++) {
+    var option = document.createElement("option");
+    option.value = String(lists[i].id);
+    option.textContent = String(lists[i].name || "Lista Amazon");
+    select.appendChild(option);
+  }
+  setHidden($("amazonListFields"), !lists.length);
+  setHidden($("amazonConnectFields"), true);
+  if (!lists.length) amazonMessage("Nessuna lista Amazon disponibile.", true);
+}
+
+function loadAmazonConnection() {
+  amazonRequest("GET", "/amazon/connection", null, function(ok, data) {
+    if (!ok) {
+      setText($("amazonConnectionStatus"), data && data.error ? data.error : "Impossibile verificare il collegamento.");
+      setHidden($("amazonConnectFields"), false);
+      setHidden($("amazonListFields"), true);
+      return;
+    }
+    var connection = data.connection;
+    if (!connection || connection.status !== "connected") {
+      setText($("amazonConnectionStatus"), connection && connection.status === "reauth_required"
+        ? "Sessione Amazon scaduta. Ricollega l'account."
+        : "Nessun account Amazon collegato a questa famiglia.");
+      setHidden($("amazonConnectFields"), false);
+      setHidden($("amazonListFields"), true);
+      return;
+    }
+    setText($("amazonConnectionStatus"), "Account collegato: " + connection.amazon_email);
+    setHidden($("amazonConnectFields"), true);
+    amazonRequest("GET", "/amazon/lists", null, function(listsOk, listsData) {
+      if (!listsOk) {
+        setText($("amazonConnectionStatus"), listsData && listsData.error ? listsData.error : "Sessione Amazon da rinnovare.");
+        setHidden($("amazonConnectFields"), false);
+        setHidden($("amazonListFields"), true);
+        return;
+      }
+      amazonRenderLists(listsData.lists || []);
+    });
+  });
+}
+
+function connectAmazonAccount() {
+  if (amazonShoppingBusy) return;
+  var email = $("amazonEmail").value.trim();
+  var password = $("amazonPassword").value;
+  var otp = $("amazonOtp").value.trim();
+  if (!email || !password || !/^[0-9]{6,8}$/.test(otp)) {
+    amazonMessage("Inserisci email, password e codice MFA valido.", true);
+    return;
+  }
+  amazonShoppingBusy = true;
+  $("amazonConnectButton").disabled = true;
+  amazonMessage("Collegamento ad Amazon in corso...", false);
+  amazonRequest("POST", "/amazon/connect", {email:email, password:password, otp:otp}, function(ok, data) {
+    amazonShoppingBusy = false;
+    $("amazonConnectButton").disabled = false;
+    $("amazonPassword").value = "";
+    $("amazonOtp").value = "";
+    if (!ok) { amazonMessage(data && data.error ? data.error : "Accesso Amazon non riuscito.", true); return; }
+    setText($("amazonConnectionStatus"), "Account collegato: " + email);
+    amazonMessage("Account collegato. Seleziona la lista da importare.", false);
+    amazonRenderLists(data.lists || []);
+  });
+}
+
+function selectAmazonShoppingList() {
+  if (amazonShoppingBusy) return;
+  var select = $("amazonListSelect");
+  if (!select || !select.value) { amazonMessage("Seleziona una lista Amazon.", true); return; }
+  var name = select.options[select.selectedIndex].text;
+  amazonShoppingBusy = true;
+  $("amazonSelectListButton").disabled = true;
+  amazonMessage("Importazione della lista in corso...", false);
+  amazonRequest("POST", "/amazon/select-list", {list_id:select.value, list_name:name}, function(ok, data) {
+    amazonShoppingBusy = false;
+    $("amazonSelectListButton").disabled = false;
+    if (!ok) { amazonMessage(data && data.error ? data.error : "Importazione non riuscita.", true); return; }
+    amazonMessage("Importati " + (data.imported || 0) + " articoli.", false);
+    setHidden($("amazonConfigPanel"), true);
+    loadAmazonShoppingBox();
+  });
+}
+
+function disconnectAmazonAccount() {
+  if (amazonShoppingBusy || !window.confirm("Scollegare l'account Amazon? Gli articoli già importati resteranno in KinoTask.")) return;
+  amazonShoppingBusy = true;
+  amazonRequest("POST", "/amazon/disconnect", {}, function(ok, data) {
+    amazonShoppingBusy = false;
+    if (!ok) { amazonMessage(data && data.error ? data.error : "Disconnessione non riuscita.", true); return; }
+    setText($("amazonConnectionStatus"), "Account Amazon scollegato.");
+    setHidden($("amazonListFields"), true);
+    setHidden($("amazonConnectFields"), false);
+    loadAmazonShoppingBox();
+  });
+}
+
+function amazonWaitCommand(id, done, attempt) {
+  attempt = attempt || 0;
+  if (attempt >= 45) { done(false, "Sincronizzazione non completata. Riprova tra poco."); return; }
+  amazonRequest("GET", "/shopping/command-status?id=" + encodeURIComponent(id), null, function(ok, data) {
+    if (ok && data.status === "succeeded") { done(true); return; }
+    if (ok && data.status === "failed") { done(false, data.error || "Amazon ha rifiutato la modifica."); return; }
+    setTimeout(function() { amazonWaitCommand(id, done, attempt + 1); }, 2000);
+  });
+}
+
+function loadAmazonShoppingBox() {
+  var box = $("shoppingList");
+  if (!box || !authToken || !currentView) return;
+  setText(box, "Caricamento...");
+  amazonRequest("GET", "/shopping?view_id=" + encodeURIComponent(currentView), null, function(ok, data) {
+    box = $("shoppingList");
+    if (!box) return;
+    if (!ok) { setText(box, data && data.error ? data.error : "Lista Amazon non disponibile."); return; }
+    clear(box);
+    var lists = data.lists || [];
+    if (!lists.length) {
+      setText(box, "Collega un account Amazon e seleziona la lista usando l'ingranaggio.");
+      setText($("shoppingTimes"), "non sincronizzato");
+      return;
+    }
+    for (var i = 0; i < lists.length; i++) {
+      (function(list) {
+        var title = mk("div", "small", list.list_name || "Amazon Shopping");
+        title.style.fontWeight = "bold";
+        title.style.margin = "6px 0";
+        box.appendChild(title);
+        var pending = [], completed = [];
+        for (var j = 0; j < (list.items || []).length; j++) (list.items[j].completed ? completed : pending).push(list.items[j]);
+        function renderGroup(label, items) {
+          var sub = mk("div", "small", label + " (" + items.length + ")");
+          sub.style.fontWeight = "bold";
+          sub.style.margin = "8px 0 3px";
+          box.appendChild(sub);
+          for (var k = 0; k < items.length; k++) (function(item) {
+            var row = mk("div", "todo");
+            row.style.display = "flex";
+            row.style.alignItems = "center";
+            row.style.gap = "8px";
+            var check = document.createElement("input");
+            check.type = "checkbox";
+            check.checked = !!item.completed;
+            check.onchange = function() {
+              var desired = check.checked;
+              check.disabled = true;
+              amazonRequest("POST", "/shopping/update", {
+                view_id:currentView, view_item_id:list.view_item_id,
+                shopping_list_id:list.shopping_list_id, item_id:item.id, completed:desired
+              }, function(saved, result) {
+                if (!saved) { check.checked = !desired; check.disabled = false; alert(result && result.error ? result.error : "Modifica non riuscita."); return; }
+                amazonWaitCommand(result.command_id, function(done, message) { if (!done) alert(message); loadAmazonShoppingBox(); });
+              });
+            };
+            var text = mk("span", "todo-text", item.name);
+            text.style.flex = "1 1 auto";
+            if (item.completed) text.style.textDecoration = "line-through";
+            var remove = mk("button", "todo-delete trash-button", "×");
+            remove.type = "button";
+            remove.title = "Elimina da Amazon";
+            remove.onclick = function() {
+              if (!window.confirm("Eliminare definitivamente " + item.name + " da Amazon?")) return;
+              remove.disabled = true;
+              amazonRequest("POST", "/shopping/delete", {
+                view_id:currentView, view_item_id:list.view_item_id,
+                shopping_list_id:list.shopping_list_id, item_id:item.id
+              }, function(saved, result) {
+                if (!saved) { remove.disabled = false; alert(result && result.error ? result.error : "Eliminazione non riuscita."); return; }
+                amazonWaitCommand(result.command_id, function(done, message) { if (!done) alert(message); loadAmazonShoppingBox(); });
+              });
+            };
+            row.appendChild(check);
+            row.appendChild(text);
+            row.appendChild(remove);
+            box.appendChild(row);
+          })(items[k]);
+        }
+        renderGroup("DA COMPRARE", pending);
+        renderGroup("COMPRATO", completed);
+      })(lists[i]);
+    }
+    setTimes($("shoppingTimes"), null, new Date(), false, 0, false);
+    scheduleAlign();
+  });
+}
+
+(function initAmazonShoppingControls() {
+  var config = $("amazonConfigButton");
+  var panel = $("amazonConfigPanel");
+  if (config) {
+    config.style.position = "absolute";
+    config.style.top = "-2px";
+    config.style.right = "30px";
+    config.style.width = "22px";
+    config.style.height = "22px";
+    config.style.minWidth = "22px";
+    config.style.padding = "0";
+    config.style.border = "1px solid #704052";
+    config.style.borderRadius = "4px";
+    config.style.background = "#704052";
+    config.style.color = "#fff";
+    config.style.fontSize = "13px";
+    config.onclick = function() {
+      setHidden(panel, !panel.hidden);
+      if (!panel.hidden) loadAmazonConnection();
+    };
+  }
+  if (panel) {
+    panel.style.padding = "10px";
+    panel.style.margin = "4px 0 10px";
+    panel.style.border = "1px solid #ddd";
+    panel.style.borderRadius = "5px";
+    panel.style.background = "#fafafa";
+  }
+  var ids = ["amazonEmail", "amazonPassword", "amazonOtp", "amazonListSelect"];
+  for (var i = 0; i < ids.length; i++) {
+    var field = $(ids[i]);
+    if (field) { field.style.width = "100%"; field.style.boxSizing = "border-box"; field.style.margin = "4px 0"; field.style.minHeight = "36px"; }
+  }
+  if ($("amazonConnectButton")) $("amazonConnectButton").onclick = connectAmazonAccount;
+  if ($("amazonSelectListButton")) $("amazonSelectListButton").onclick = selectAmazonShoppingList;
+  if ($("amazonDisconnectButton")) $("amazonDisconnectButton").onclick = disconnectAmazonAccount;
+})();
+
 /* ==================================================
    LISTA DELLA SPESA INTERNA FAMIGLIA
    ================================================== */
