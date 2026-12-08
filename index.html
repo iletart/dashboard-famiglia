@@ -9678,6 +9678,10 @@ function setView(view, manual){
 
   buildLayout(view);
 
+  if (viewHasBox(view, "shopping")) {
+    safe(loadAmazonShoppingBox, "loadAmazonShoppingBox");
+  }
+
   if (
     viewHasBox(view, "personalTodo") &&
     $("personalTodoBox")
@@ -11973,6 +11977,10 @@ function initBoxRefresh() {
     {
       id: "familyShoppingBox",
       load: function () { loadFamilyShoppingList(); }
+    },
+    {
+      id: "shoppingBox",
+      load: function () { loadAmazonShoppingBox(); }
     },
     {
       id: "sharedTasksBox",
