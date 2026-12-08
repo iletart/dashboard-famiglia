@@ -7420,7 +7420,8 @@ function loadAmazonShoppingBox() {
         renderGroup("COMPRATO", completed);
       })(lists[i]);
     }
-    setTimes($("shoppingTimes"), null, new Date(), false, 0, false);
+    var lastSync = lists[0] && lists[0].last_sync_at ? new Date(lists[0].last_sync_at) : null;
+    setTimes($("shoppingTimes"), null, lastSync, false, 0, false);
     scheduleAlign();
   });
 }
