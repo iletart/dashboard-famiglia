@@ -5172,6 +5172,31 @@ body.k .family-shopping-item > .todo-actions > .todo-delete {
 </div>
 
 <div id="err"></div>
+<div class="box" id="shoppingBox" hidden>
+  <div class="section-heading">
+    <h2 data-box-title="shopping">Amazon Shopping</h2>
+    <button type="button" id="amazonConfigButton" title="Configura account Amazon" aria-label="Configura account Amazon">⚙</button>
+    <div class="sync-label" id="shoppingTimes"></div>
+  </div>
+  <div id="amazonConfigPanel" hidden>
+    <div id="amazonConnectionStatus" class="small">Verifica account Amazon...</div>
+    <div id="amazonConnectFields">
+      <input type="email" id="amazonEmail" maxlength="254" autocomplete="username" placeholder="Email Amazon">
+      <input type="password" id="amazonPassword" maxlength="1024" autocomplete="current-password" placeholder="Password Amazon">
+      <input type="text" id="amazonOtp" maxlength="8" inputmode="numeric" autocomplete="one-time-code" placeholder="Codice MFA">
+      <button type="button" id="amazonConnectButton">Collega account Amazon</button>
+    </div>
+    <div id="amazonListFields" hidden>
+      <label for="amazonListSelect">Lista da sincronizzare</label>
+      <select id="amazonListSelect"></select>
+      <button type="button" id="amazonSelectListButton">Usa questa lista</button>
+      <button type="button" id="amazonDisconnectButton">Scollega account</button>
+    </div>
+    <div id="amazonConfigError" class="small" role="status"></div>
+  </div>
+  <div id="shoppingList">Caricamento...</div>
+</div>
+
 <div id="stash" hidden></div>
 
 </div>
