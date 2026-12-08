@@ -7214,6 +7214,7 @@ function amazonRenderLists(lists) {
     option.textContent = String(lists[i].name || "Lista Amazon");
     select.appendChild(option);
   }
+  if (window.amazonSelectedListId) select.value = window.amazonSelectedListId;
   setHidden($("amazonListFields"), !lists.length);
   setHidden($("amazonConnectFields"), true);
   if (!lists.length) amazonMessage("Nessuna lista Amazon disponibile.", true);
@@ -7250,6 +7251,35 @@ function loadAmazonConnection() {
   });
 }
 
+function pollAmazonConnect(jobId, attempt) {
+  attempt = attempt || 0;
+  if (attempt >= 72) {
+    amazonMessage("Collegamento ancora in elaborazione. Riapri la configurazione tra qualche minuto.", true);
+    setHidden($("amazonConnectFields"), false);
+    return;
+  }
+  amazonRequest("GET", "/amazon/connect-status?id=" + encodeURIComponent(jobId), null, function(ok, data) {
+    if (!ok) {
+      amazonMessage(data && data.error ? data.error : "Stato del collegamento non disponibile.", true);
+      return;
+    }
+    if (data.status === "succeeded") {
+      setText($("amazonConnectionStatus"), "Account Amazon collegato.");
+      amazonMessage("Account collegato. Seleziona la lista da importare.", false);
+      amazonRenderLists(data.lists || []);
+      return;
+    }
+    if (data.status === "failed") {
+      amazonMessage(data.error || "Autenticazione Amazon non riuscita.", true);
+      setHidden($("amazonConnectFields"), false);
+      setHidden($("amazonListFields"), true);
+      return;
+    }
+    amazonMessage("Amazon sta verificando l'accesso. Attendi...", false);
+    setTimeout(function() { pollAmazonConnect(jobId, attempt + 1); }, 5000);
+  });
+}
+
 function connectAmazonAccount() {
   if (amazonShoppingBusy) return;
   var email = $("amazonEmail").value.trim();
@@ -7261,16 +7291,16 @@ function connectAmazonAccount() {
   }
   amazonShoppingBusy = true;
   $("amazonConnectButton").disabled = true;
-  amazonMessage("Collegamento ad Amazon in corso...", false);
+  amazonMessage("Richiesta di collegamento inviata...", false);
   amazonRequest("POST", "/amazon/connect", {email:email, password:password, otp:otp}, function(ok, data) {
     amazonShoppingBusy = false;
     $("amazonConnectButton").disabled = false;
     $("amazonPassword").value = "";
     $("amazonOtp").value = "";
     if (!ok) { amazonMessage(data && data.error ? data.error : "Accesso Amazon non riuscito.", true); return; }
-    setText($("amazonConnectionStatus"), "Account collegato: " + email);
-    amazonMessage("Account collegato. Seleziona la lista da importare.", false);
-    amazonRenderLists(data.lists || []);
+    if (!data.job_id) { amazonMessage("Richiesta di collegamento non valida.", true); return; }
+    setText($("amazonConnectionStatus"), "Richiesta ricevuta per " + email);
+    pollAmazonConnect(data.job_id, 0);
   });
 }
 
@@ -7285,8 +7315,8 @@ function selectAmazonShoppingList() {
   amazonRequest("POST", "/amazon/select-list", {list_id:select.value, list_name:name}, function(ok, data) {
     amazonShoppingBusy = false;
     $("amazonSelectListButton").disabled = false;
-    if (!ok) { amazonMessage(data && data.error ? data.error : "Importazione non riuscita.", true); return; }
-    amazonMessage("Importati " + (data.imported || 0) + " articoli.", false);
+    if (!ok) { amazonMessage(data && data.error ? data.error : "Selezione non riuscita.", true); return; }
+    amazonMessage("Lista selezionata. Importazione pianificata per la prossima sincronizzazione.", false);
     setHidden($("amazonConfigPanel"), true);
     loadAmazonShoppingBox();
   });
@@ -7307,11 +7337,11 @@ function disconnectAmazonAccount() {
 
 function amazonWaitCommand(id, done, attempt) {
   attempt = attempt || 0;
-  if (attempt >= 45) { done(false, "Sincronizzazione non completata. Riprova tra poco."); return; }
+  if (attempt >= 90) { done(false, "Sincronizzazione non completata. Riprova tra poco."); return; }
   amazonRequest("GET", "/shopping/command-status?id=" + encodeURIComponent(id), null, function(ok, data) {
     if (ok && data.status === "succeeded") { done(true); return; }
     if (ok && data.status === "failed") { done(false, data.error || "Amazon ha rifiutato la modifica."); return; }
-    setTimeout(function() { amazonWaitCommand(id, done, attempt + 1); }, 2000);
+    setTimeout(function() { amazonWaitCommand(id, done, attempt + 1); }, 5000);
   });
 }
 
