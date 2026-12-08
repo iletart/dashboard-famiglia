@@ -5531,6 +5531,22 @@ function viewHasBox(view, boxName){
     }
   }
 
+  var sections = viewConfig.sections || [];
+  for(var s = 0; s < sections.length; s++){
+    var columns = sections[s].columns || [];
+    for(var col = 0; col < columns.length; col++){
+      var sectionItems = columns[col].items || [];
+      for(var k = 0; k < sectionItems.length; k++){
+        if(
+          String(sectionItems[k].box_id || "") === String(boxConfig.id) ||
+          String(sectionItems[k].element_id || "") === String(boxConfig.element_id)
+        ){
+          return true;
+        }
+      }
+    }
+  }
+
   return false;
 }
 
@@ -9694,6 +9710,32 @@ function buildLayout(view){
   }
 
   flushSegment();
+
+  /*
+   * Compatibilità tra layout legacy a righe e layout v2 a sezioni.
+   * Se un box è presente soltanto nelle sezioni v2, non deve restare
+   * nascosto nello stash: viene aggiunto come riga intera senza duplicare
+   * quelli già renderizzati dal layout legacy.
+   */
+  var sections = vc.sections || [];
+  for(var s = 0; s < sections.length; s++){
+    var columns = sections[s].columns || [];
+    for(var c = 0; c < columns.length; c++){
+      var sectionItems = columns[c].items || [];
+      for(var k = 0; k < sectionItems.length; k++){
+        var sectionBox = $(sectionItems[k].element_id);
+        if(!sectionBox || sectionBox.parentNode !== stash){
+          continue;
+        }
+        setHidden(sectionBox, false);
+        var fallbackRow = mk("div", "row layout-row");
+        var fallbackColumn = mk("div", "col full");
+        fallbackColumn.appendChild(sectionBox);
+        fallbackRow.appendChild(fallbackColumn);
+        host.appendChild(fallbackRow);
+      }
+    }
+  }
 }
 
 function setView(view, manual){
